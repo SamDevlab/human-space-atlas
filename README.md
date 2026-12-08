@@ -1,6 +1,6 @@
 # Human Space Atlas
 
-**Human Space Atlas (HSA)** é um atlas 3D web de objetos artificiais no espaço, combinando catálogo orbital, visualização científica, contexto terrestre e uma camada de exploração cinematográfica.
+**Human Space Atlas (HSA)** é um atlas 3D web de objetos artificiais no espaço, combinando catálogo orbital, visualização científica, e contexto terrestre.
 
 O projeto foi desenhado com uma separação explícita entre **dados observados**, **posições calculadas a partir de elementos orbitais** e **reconstruções visuais**. Essa distinção é parte da arquitetura, não apenas um aviso de interface.
 
@@ -32,7 +32,6 @@ flowchart TD
     J[NASA EONET / optional OpenSky] --> B
 
     G --> K[Atlas]
-    G --> L[Explore]
     G --> M[Orbital Intelligence]
 ```
 
@@ -47,6 +46,8 @@ flowchart TD
 | catálogo carregado | subconjunto de objetos públicos conhecidos; não implica cobertura de objetos classificados ou não catalogados |
 
 ## Estado atual
+
+A interface científica não oferece modo de voo gamificado; o globo é a superfície principal, e os filtros e painéis são abertos conforme necessário. Os módulos experimentais de voo permanecem no código histórico, fora do runtime do Atlas.
 
 ### Atlas orbital
 
@@ -65,34 +66,23 @@ flowchart TD
 - NASA GIBS Cloud Fraction para distribuição macro de nuvens;
 - NASA MODIS Cloud Top Height para altitude observada;
 - NASA MODIS Cloud Optical Thickness como sinal de densidade;
-- nuvens volumétricas limitadas no Explore, separadas do mapa estável de campo distante;
-- handoff das nuvens volumétricas antes de ~360 km;
 - rejeição de amostras malformadas ou não finitas antes de chegar ao Cesium;
 - NASA VIIRS night lights com transição após estabilização dos tiles;
 - NOAA SWPC OVATION para aurora;
 - iluminação orbital com luz solar, penumbra/eclipses e atmosfera aprimorada.
-
-### Explore
-
-- nave fictícia HSA Explorer, separada conceitualmente dos objetos reais;
-- controles de voo 6DOF-style, throttle/boost, órbita/zoom de câmera e presets;
-- drift cinematográfico quando não há entrada do usuário;
-- sincronização com objeto real selecionado para observação;
-- sem armas, combate, economia ou XP.
 
 ### Renderer e streaming
 
 - ancestrais coarse de imagery são aquecidos antes da ativação do provider;
 - providers aquecidos são reutilizados ao alternar estilos;
 - warm-up é limitado e adaptado a dispositivos restritos/data-saver;
-- Explore prefetches uma vizinhança 3x3 à frente da câmera;
 - VIIRS espera estabilidade do globo antes de aparecer;
 - coleções internas do Cesium não são monkey-patched para transições;
 - matriz de QA visual em [`docs/EARTH-VISUAL-QA.md`](docs/EARTH-VISUAL-QA.md).
 
 ## Orbital Intelligence
 
-Abra **INTEL** no canto inferior esquerdo da aplicação.
+Abra **Inteligência orbital** pelo botão no canto inferior direito da aplicação.
 
 Recursos atuais:
 
