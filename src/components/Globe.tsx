@@ -43,8 +43,6 @@ import type { AircraftState } from '../lib/airTraffic'
 import { createSatrec, sampleOrbit, toCesiumHeightMeters } from '../lib/orbit'
 import type { WorkerCommand, WorkerResult } from '../workers/orbitProtocol'
 import { shouldApplyPositionResult } from '../workers/workerState'
-import { ExplorationController } from '../exploration/ExplorationController'
-import type { ExplorationCameraPreset, ExplorationHudSnapshot } from '../exploration/types'
 import { createHighResolutionSpaceSkyBox } from '../lib/spaceBackground'
 
 interface GlobeProps {
@@ -77,16 +75,6 @@ interface GlobeProps {
   eventViewPosition?: Cartesian3 | null
   onMapStyleError?: () => void
   onMapStyleLoading?: (loading: boolean) => void
-  explorationActive?: boolean
-  targetPosition?: Cartesian3 | null
-  targetVelocity?: Cartesian3 | null
-  targetName?: string | null
-  onExplorationHud?: (snapshot: ExplorationHudSnapshot) => void
-  onExitExplore?: () => void
-  onOpenExploreNav?: () => void
-  onExploreActivity?: () => void
-  explorationCameraSensitivity?: number
-  explorationCameraPreset?: ExplorationCameraPreset
 }
 
 const POINT_SIZE = 5
@@ -123,7 +111,7 @@ function predictAircraftPosition(state: AircraftState, seconds: number) {
   return Cartesian3.fromDegrees(nextLongitude, nextLatitude, nextAltitude)
 }
 
-export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformance, homeRequest = 0, mapStyle = 'satellite', cloudsEnabled = true, cloudOpacity = 0.55, cloudShadowsEnabled = true, atmosphereEnabled = true, terrainEnabled = true, orbitsEnabled = true, satelliteTrailsEnabled = false, onCloudError, onTerrainLoading, aircraftEnabled = false, aircraftRoutesEnabled = true, aircraftStates = [], selectedAircraftId = null, onAircraftSelect, earthEvents = [], earthEventsEnabled = true, eventCategories = [], onEarthEventSelect, eventViewRequest = 0, eventViewPosition = null, onMapStyleError, onMapStyleLoading, explorationActive = false, targetPosition = null, targetVelocity = null, targetName = null, onExplorationHud, onExitExplore, onOpenExploreNav, onExploreActivity, explorationCameraSensitivity = 1, explorationCameraPreset = 'FOLLOW' }: GlobeProps) {
+export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformance, homeRequest = 0, mapStyle = 'satellite', cloudsEnabled = true, cloudOpacity = 0.55, cloudShadowsEnabled = true, atmosphereEnabled = true, terrainEnabled = true, orbitsEnabled = true, satelliteTrailsEnabled = false, onCloudError, onTerrainLoading, aircraftEnabled = false, aircraftRoutesEnabled = true, aircraftStates = [], selectedAircraftId = null, onAircraftSelect, earthEvents = [], earthEventsEnabled = true, eventCategories = [], onEarthEventSelect, eventViewRequest = 0, eventViewPosition = null, onMapStyleError, onMapStyleLoading }: GlobeProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<Viewer | null>(null)
   const pointsRef = useRef<PointPrimitiveCollection | null>(null)
@@ -144,7 +132,6 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
   const aircraftVisualsRef = useRef(new Map<string, AircraftVisual>())
   const aircraftTracksRef = useRef(new Map<string, AircraftTrackPoint[]>())
   const imageryRequestRef = useRef(0)
-  const explorationRef = useRef<ExplorationController | null>(null)
 
   const satrecs = useMemo(() => {
     const map = new Map<number, ReturnType<typeof createSatrec>>()
@@ -274,19 +261,11 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
     pointsRef.current = points
     labelsRef.current = viewer.scene.primitives.add(new LabelCollection())
     viewerRef.current = viewer
-    explorationRef.current = new ExplorationController(viewer, {
-      onHudUpdate: (snapshot) => onExplorationHud?.(snapshot),
-      onExit: () => onExitExplore?.(),
-      onOpenNavigation: () => onOpenExploreNav?.(),
-      onControlsActivity: () => onExploreActivity?.(),
-    })
-
     const worker = new Worker(new URL('../workers/orbit.worker.ts', import.meta.url), { type: 'module' })
     workerRef.current = worker
 
     const handler = new ScreenSpaceEventHandler(viewer.scene.canvas)
       handler.setInputAction((movement: { position: Cartesian2 }) => {
-      if (explorationRef.current?.isActive()) return
       const picked = viewer.scene.pick(movement.position)
       const earthEventId = picked?.id?.properties?.earthEventId?.getValue?.(viewer.clock.currentTime) ?? picked?.id?.earthEventId
       if (typeof earthEventId === 'string') {
@@ -310,8 +289,6 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
       labelsRef.current = null
       worker.postMessage({ type: 'DISPOSE' } satisfies WorkerCommand)
       workerRef.current = null
-      explorationRef.current?.destroy()
-      explorationRef.current = null
       terrainCancelled = true
       terrainProviderRef.current = null
       cloudShellRef.current.forEach((shell) => viewer.scene.primitives.remove(shell))
@@ -328,7 +305,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
       viewerRef.current = null
       viewer.destroy()
     }
-  }, [onSelect, onExplorationHud, onExitExplore, onOpenExploreNav, onExploreActivity, onEarthEventSelect, onAircraftSelect])
+  }, [onSelect, onEarthEventSelect, onAircraftSelect])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -355,21 +332,6 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
     if (!viewer || viewer.isDestroyed()) return
     viewer.clock.currentTime = JulianDate.fromDate(simulatedAt)
   }, [simulatedAt])
-
-  useEffect(() => {
-    const controller = explorationRef.current
-    if (!controller) return
-    if (explorationActive) controller.enter(targetPosition, targetName, targetVelocity)
-    else controller.exit()
-  }, [explorationActive])
-
-  useEffect(() => { explorationRef.current?.setTarget(targetPosition, targetName, targetVelocity) }, [targetPosition, targetName, targetVelocity])
-  useEffect(() => {
-    explorationRef.current?.setCameraSensitivity(explorationCameraSensitivity)
-  }, [explorationCameraSensitivity])
-  useEffect(() => {
-    explorationRef.current?.setCameraPreset(explorationCameraPreset)
-  }, [explorationCameraPreset])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -445,12 +407,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
     const opacity = Math.max(0, Math.min(1, cloudOpacity))
     const fallbackCloudTexture = createNasaCloudTexture()
     const cloudTextureUrl = fallbackCloudTexture.toDataURL('image/png')
-    // Explore gets a cinematic volume instead of a flat map overlay. The
-    // map uses the continuous shell; Explore uses Earth-anchored cloud banks
-    // with separate low and high strata so the terrain remains readable.
-    // The observed NASA cloud layer remains available to the normal globe.
-    // Explore intentionally leaves it out until there is a true volumetric
-    // representation; a flat mask is more misleading than no cloud layer.
+    // Atlas cloud shells are visual reconstructions, not measured 3D geometry.
     const cloudShellAlpha = opacity * 0.46
     const cloudMaterial = Material.fromType('Image', {
       image: cloudTextureUrl,
@@ -458,7 +415,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
     })
     const shadowMaterial = Material.fromType('Image', {
       image: cloudTextureUrl,
-      color: Color.fromCssColorString('#0a1825').withAlpha(opacity * (explorationActive ? 0.12 : 0.07)),
+      color: Color.fromCssColorString('#0a1825').withAlpha(opacity * 0.07),
     })
     const createCloudShell = (height: number, material: Material) => viewer.scene.primitives.add(new Primitive({
       geometryInstances: new GeometryInstance({
@@ -478,12 +435,8 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
       cull: false,
       show: true,
     }))
-    const cloudShell = explorationActive ? null : createCloudShell(9_500, cloudMaterial)
-    // The low shadow shell is useful in the map view, but from the spacecraft
-    // it sits directly in front of the terrain and exaggerates any source
-    // pixel into square plates. Explore keeps the soft high cloud volume and
-    // leaves the terrain readable; the shadow option still applies to the map.
-    const shadowShell = cloudShadowsEnabled && !explorationActive ? createCloudShell(1_800, shadowMaterial) : null
+    const cloudShell = createCloudShell(9_500, cloudMaterial)
+    const shadowShell = cloudShadowsEnabled ? createCloudShell(1_800, shadowMaterial) : null
     cloudShellRef.current = [cloudShell, shadowShell].filter((shell): shell is Primitive => Boolean(shell))
     const cloudMotionStartedAt = performance.now()
     // The promise is shared by all globe remounts and backed by CacheStorage,
@@ -501,19 +454,17 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
         if (viewer.isDestroyed()) return
         const height = viewer.camera.positionCartographic.height
         const detailFade = Math.max(0, Math.min(1, (height - 900_000) / 1_900_000))
-        // Keep the imagery layer for the normal globe only; Explore uses the
-        // same NASA texture on the elevated shell to avoid a flat decal.
         cloudLayer.alpha = opacity * detailFade * 0.82
-        cloudLayer.show = !explorationActive && detailFade > 0.01
+        cloudLayer.show = detailFade > 0.01
         // Like Google Earth, let the atmospheric cloud layer disappear as the
         // camera enters the terrain view. The fade is smooth and independent
         // of the map tile loading state, so it never pops in or out.
-        const fadeStart = explorationActive ? 135_000 : 85_000
-        const fadeRange = explorationActive ? 300_000 : 240_000
+        const fadeStart = 85_000
+        const fadeRange = 240_000
         const fadeAmount = Math.max(0, Math.min(1, (height - fadeStart) / fadeRange))
         const shellFade = fadeAmount * fadeAmount * (3 - 2 * fadeAmount)
         cloudMaterial.uniforms.color = Color.WHITE.withAlpha(cloudShellAlpha * shellFade)
-        shadowMaterial.uniforms.color = Color.fromCssColorString('#0a1825').withAlpha(opacity * (explorationActive ? 0.08 : 0.07) * shellFade)
+        shadowMaterial.uniforms.color = Color.fromCssColorString('#0a1825').withAlpha(opacity * 0.07 * shellFade)
         if (cloudShell) cloudShell.show = shellFade > 0.01
         if (shadowShell) shadowShell.show = cloudShadowsEnabled && shellFade > 0.15
         const cloudRotation = Matrix3.fromRotationZ((performance.now() - cloudMotionStartedAt) / 1000 * CLOUD_DRIFT_RADIANS_PER_SECOND, new Matrix3())
@@ -537,7 +488,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
       cloudShellRef.current.forEach((shell) => { if (!viewer.isDestroyed()) viewer.scene.primitives.remove(shell) })
       cloudShellRef.current = []
     }
-  }, [cloudsEnabled, explorationActive, cloudOpacity, cloudShadowsEnabled, onCloudError])
+  }, [cloudsEnabled, cloudOpacity, cloudShadowsEnabled, onCloudError])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -665,7 +616,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
         const label = labels.get(index)
         const object = objects[index]
         const point = pointsRef.current?.get(index)
-        if (!object || !point || !point.show || explorationActive) {
+        if (!object || !point || !point.show) {
           label.show = false
           continue
         }
@@ -677,7 +628,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
     updateLabels()
     viewer.scene.preRender.addEventListener(updateLabels)
     return () => { if (!viewer.isDestroyed()) viewer.scene.preRender.removeEventListener(updateLabels) }
-  }, [objects, selectedId, explorationActive])
+  }, [objects, selectedId])
 
   useEffect(() => {
     const viewer = viewerRef.current
@@ -744,11 +695,6 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
   }, [eventViewRequest, eventViewPosition])
 
   useEffect(() => {
-    if (!explorationActive || !pointsRef.current) return
-    for (let index = 0; index < pointsRef.current.length; index += 1) pointsRef.current.get(index).show = false
-  }, [explorationActive])
-
-  useEffect(() => {
     const worker = workerRef.current
     const points = pointsRef.current
     if (!worker || !points || objects.length === 0) return
@@ -791,9 +737,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
           label.position = point.position
           label.fillColor = result.ids[i] === selectedId ? Color.CYAN : Color.WHITE
         }
-        // Catalog markers stay out of Explore so they cannot be mistaken for
-        // cloud particles around the spacecraft.
-        point.show = !explorationActive
+        point.show = true
       }
       if (!animationFrame && transitions.size > 0) animationFrame = requestAnimationFrame(animateTransitions)
       onPerformance?.({ workerMs: result.elapsedMs, applyMs: performance.now() - applyStarted, transferBytes: result.values.byteLength, pending: Math.max(0, requestRef.current - result.requestId) })
@@ -804,7 +748,7 @@ export function Globe({ objects, simulatedAt, selectedId, onSelect, onPerformanc
       if (animationFrame) cancelAnimationFrame(animationFrame)
       transitions.clear()
     }
-  }, [objects, selectedId, explorationActive, onPerformance])
+  }, [objects, selectedId, onPerformance])
 
   useEffect(() => {
     const worker = workerRef.current

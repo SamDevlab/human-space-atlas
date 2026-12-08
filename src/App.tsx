@@ -1,22 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Cartesian3, Quaternion } from 'cesium'
+import { Cartesian3 } from 'cesium'
 import { Globe } from './components/Globe'
-import { ExplorationHud } from './components/ExplorationHud'
-import { ExploreNav } from './components/ExploreNav'
-import { ExploreSettings } from './components/ExploreSettings'
 import { AtlasSettings } from './components/AtlasSettings'
 import { PerformanceOverlay } from './components/PerformanceOverlay'
 import { fetchAircraftStates, fetchCatalog, fetchEarthEvents } from './lib/api'
-import { createSatrec, getOrbitState, toCesiumHeightMeters } from './lib/orbit'
+import { createSatrec, getOrbitState } from './lib/orbit'
 import { advanceSimulatedTime } from './lib/simulationClock'
 import { filterCatalog, normalizeCatalog } from './lib/orbitalCatalog'
 import { generateSyntheticCatalog } from './lib/syntheticCatalog'
 import { discoverMapStyles } from './lib/mapStyles'
 import { EARTH_EVENT_CATEGORIES, normalizeEarthEvents } from './lib/earthEvents'
 import type { EarthEvent } from './lib/earthEvents'
-import { AutoRenderController, resolveRenderLimit, selectRenderSet, type RenderMode, RENDER_LIMITS } from './lib/renderSet'
+import { AutoRenderController, resolveRenderLimit, selectRenderSet, type RenderMode } from './lib/renderSet'
 import type { CatalogGroup, OmmRecord } from './lib/types'
-import type { ExplorationCameraPreset, ExplorationHudSnapshot } from './exploration/types'
 import type { AircraftState } from './lib/airTraffic'
 
 const GROUPS: Array<{ value: CatalogGroup; label: string }> = [
@@ -31,7 +27,6 @@ const SPEEDS = [0, 1, 10, 100]
 function App() {
   const benchmarkCount = Number(new URLSearchParams(window.location.search).get('benchmark') ?? 0)
   const benchmarkRenderLimit = Number(new URLSearchParams(window.location.search).get('renderLimit') ?? 0)
-  const debugFlight = new URLSearchParams(window.location.search).get('debug') === 'flight'
   const [group, setGroup] = useState<CatalogGroup>('stations')
   const [objects, setObjects] = useState<OmmRecord[]>([])
   const [selectedId, setSelectedId] = useState<number | null>(null)
@@ -39,7 +34,7 @@ function App() {
   const [speed, setSpeed] = useState(1)
   const [objectKind, setObjectKind] = useState('ALL')
   const [objectQuery, setObjectQuery] = useState('')
-  const [explorerOpen, setExplorerOpen] = useState(() => !window.matchMedia('(max-width: 700px)').matches)
+  const [explorerOpen, setExplorerOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchFocused, setSearchFocused] = useState(false)
   const [homeRequest, setHomeRequest] = useState(0)
@@ -58,7 +53,7 @@ function App() {
   const [orbitsEnabled, setOrbitsEnabled] = useState(false)
   const [satelliteTrailsEnabled, setSatelliteTrailsEnabled] = useState(() => localStorage.getItem('human-space-atlas.satellite-trails-enabled') === '1')
   const [terrainLoading, setTerrainLoading] = useState(true)
-  const [aircraftEnabled, setAircraftEnabled] = useState(() => localStorage.getItem('human-space-atlas.aircraft-enabled') !== '0')
+  const [aircraftEnabled, setAircraftEnabled] = useState(() => localStorage.getItem('human-space-atlas.aircraft-enabled') === '1')
   const [aircraftRoutesEnabled, setAircraftRoutesEnabled] = useState(() => localStorage.getItem('human-space-atlas.aircraft-routes-enabled') !== '0')
   const [aircraftDensity, setAircraftDensity] = useState(() => {
     const saved = Number(localStorage.getItem('human-space-atlas.aircraft-density'))
@@ -75,16 +70,6 @@ function App() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null)
   const [eventViewRequest, setEventViewRequest] = useState(0)
   const [eventViewPosition, setEventViewPosition] = useState<Cartesian3 | null>(null)
-  const [explorationActive, setExplorationActive] = useState(false)
-  const [exploreUiOpen, setExploreUiOpen] = useState(false)
-  const [exploreNavOpen, setExploreNavOpen] = useState(false)
-  const [exploreNavQuery, setExploreNavQuery] = useState('')
-  const [exploreSettingsOpen, setExploreSettingsOpen] = useState(false)
-  const [exploreCameraSensitivity, setExploreCameraSensitivity] = useState(() => Number(localStorage.getItem('human-space-atlas.explore-camera-sensitivity') ?? 1))
-  const [exploreCameraPreset, setExploreCameraPreset] = useState<ExplorationCameraPreset>(() => (localStorage.getItem('human-space-atlas.explore-camera-preset') as ExplorationCameraPreset | null) ?? 'FOLLOW')
-  const [exploreControlsVisible, setExploreControlsVisible] = useState(false)
-  const [exploreObjectMarkerEnabled, setExploreObjectMarkerEnabled] = useState(() => localStorage.getItem('human-space-atlas.explore-object-marker') !== '0')
-  const [explorationHud, setExplorationHud] = useState<ExplorationHudSnapshot>({ altitudeKm: 0, speedKmS: 0, throttle: 0, cameraMode: 'THIRD_PERSON', cameraDistanceMeters: 7500, cameraOrbiting: false, flightAssist: true, boostActive: false, lowAltitude: false, targetName: null, targetDistanceKm: null, targetIndicator: null, debugFlight: { mouseDx: 0, mouseDy: 0, yawRate: 0, pitchRate: 0, rollRate: 0, throttle: 0, velocity: Cartesian3.ZERO, forward: Cartesian3.UNIT_X, orientation: Quaternion.IDENTITY, pointerLock: false } })
   const searchInputRef = useRef<HTMLInputElement>(null)
   const [status, setStatus] = useState('Carregando catálogo…')
   const [error, setError] = useState<string | null>(null)
@@ -98,25 +83,10 @@ function App() {
   const onMapStyleLoading = useCallback((loading: boolean) => setMapStyleLoading(loading), [])
   const onCloudError = useCallback(() => setCloudsEnabled(false), [])
   const onTerrainLoading = useCallback((loading: boolean) => setTerrainLoading(loading), [])
-  const onExplorationHud = useCallback((snapshot: ExplorationHudSnapshot) => setExplorationHud(snapshot), [])
-  const onExitExplore = useCallback(() => { setExploreNavOpen(false); setExploreSettingsOpen(false); setExploreUiOpen(false); setExplorationActive(false) }, [])
-  const onOpenExploreNav = useCallback(() => { setExploreUiOpen(true); setExploreSettingsOpen(false); setExploreNavOpen(true) }, [])
-  const onOpenExploreSettings = useCallback(() => { setExploreUiOpen(true); setExploreNavOpen(false); setExploreSettingsOpen(true) }, [])
-  const onExploreActivity = useCallback(() => {
-    setExploreControlsVisible((visible) => {
-      if (visible) localStorage.setItem('human-space-atlas.explore-controls-seen', '1')
-      return false
-    })
-  }, [])
-  const dismissExploreControls = useCallback(() => {
-    localStorage.setItem('human-space-atlas.explore-controls-seen', '1')
-    setExploreControlsVisible(false)
-  }, [])
-
   useEffect(() => {
     const closeOverlays = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); searchInputRef.current?.focus(); setSettingsOpen(false); setSearchFocused(true) }
-      if (event.key === 'Escape') { setSettingsOpen(false); setSearchFocused(false); setExploreNavOpen(false); setExploreSettingsOpen(false) }
+      if (event.key === 'Escape') { setSettingsOpen(false); setSearchFocused(false) }
     }
     const closeOnOutside = (event: MouseEvent) => {
       const target = event.target as Element
@@ -142,9 +112,6 @@ function App() {
   useEffect(() => { localStorage.setItem('human-space-atlas.aircraft-routes-enabled', aircraftRoutesEnabled ? '1' : '0') }, [aircraftRoutesEnabled])
   useEffect(() => { localStorage.setItem('human-space-atlas.aircraft-density', String(aircraftDensity)) }, [aircraftDensity])
   useEffect(() => { localStorage.setItem('human-space-atlas.earth-events-enabled-v2', earthEventsEnabled ? '1' : '0') }, [earthEventsEnabled])
-  useEffect(() => { localStorage.setItem('human-space-atlas.explore-camera-sensitivity', String(exploreCameraSensitivity)) }, [exploreCameraSensitivity])
-  useEffect(() => { localStorage.setItem('human-space-atlas.explore-camera-preset', exploreCameraPreset) }, [exploreCameraPreset])
-  useEffect(() => { localStorage.setItem('human-space-atlas.explore-object-marker', exploreObjectMarkerEnabled ? '1' : '0') }, [exploreObjectMarkerEnabled])
   useEffect(() => {
     if (renderMode === 'AUTO') setAutoLimit(autoControllerRef.current.update(performanceMetric, performance.now()))
   }, [performanceMetric, renderMode])
@@ -224,12 +191,7 @@ function App() {
   }, [speed])
 
   const catalogEntries = useMemo(() => normalizeCatalog(objects).entries, [objects])
-  useEffect(() => {
-    if (!explorationActive || selectedId !== null || catalogEntries.length === 0) return
-    setSelectedId(catalogEntries[0].noradNumericId)
-  }, [catalogEntries, explorationActive, selectedId])
   const filteredEntries = useMemo(() => filterCatalog(catalogEntries, objectKind, objectQuery), [catalogEntries, objectKind, objectQuery])
-  const exploreNavEntries = useMemo(() => filterCatalog(catalogEntries, 'ALL', exploreNavQuery).map((entry) => entry.omm), [catalogEntries, exploreNavQuery])
   const renderLimit = resolveRenderLimit(renderMode, filteredEntries.length, autoLimit, customLimit)
   const selectedEntry = selectedId === null ? null : catalogEntries.find((entry) => entry.noradNumericId === selectedId) ?? null
   const renderCandidates = useMemo(() => selectedEntry && !filteredEntries.some((entry) => entry.noradNumericId === selectedEntry.noradNumericId) ? [selectedEntry, ...filteredEntries] : filteredEntries, [filteredEntries, selectedEntry])
@@ -252,22 +214,6 @@ function App() {
     }
   }, [selected, simulatedAt])
 
-  const targetPosition = useMemo(() => selectedState ? Cartesian3.fromDegrees(selectedState.longitudeDeg, selectedState.latitudeDeg, toCesiumHeightMeters(selectedState.altitudeKm)) : null, [selectedState])
-  const targetVelocity = useMemo(() => {
-    if (!explorationActive || !selected) return null
-    try {
-      const satrec = createSatrec(selected)
-      const before = getOrbitState(satrec, new Date(simulatedAt.getTime() - 2_000))
-      const after = getOrbitState(satrec, new Date(simulatedAt.getTime() + 2_000))
-      if (!before || !after) return null
-      const beforePosition = Cartesian3.fromDegrees(before.longitudeDeg, before.latitudeDeg, toCesiumHeightMeters(before.altitudeKm))
-      const afterPosition = Cartesian3.fromDegrees(after.longitudeDeg, after.latitudeDeg, toCesiumHeightMeters(after.altitudeKm))
-      return Cartesian3.divideByScalar(Cartesian3.subtract(afterPosition, beforePosition, new Cartesian3()), 4, new Cartesian3())
-    } catch {
-      return null
-    }
-  }, [explorationActive, selected, simulatedAt])
-
   function jumpToNow() {
     setSimulatedAt(new Date())
     if (speed === 0) setSpeed(1)
@@ -276,24 +222,6 @@ function App() {
   function selectMapStyle(styleId: string) {
     setMapStyleLoading(styleId !== 'satellite')
     setMapStyle(styleId)
-  }
-
-  function enterExploration() {
-    if (selectedId === null) {
-      const defaultTarget = catalogEntries[0]?.noradNumericId
-      if (defaultTarget !== undefined) setSelectedId(defaultTarget)
-    }
-    setSettingsOpen(false)
-    setSearchFocused(false)
-    setExploreNavOpen(false)
-    setExploreSettingsOpen(false)
-    setExploreUiOpen(false)
-    setExplorationActive(true)
-  }
-
-  function selectExploreTarget(catalogId: number) {
-    setSelectedId(catalogId)
-    setExploreNavOpen(false)
   }
 
   const selectEarthEvent = useCallback((eventId: string | null) => {
@@ -322,7 +250,7 @@ function App() {
   }
 
   return (
-    <main className={`app-shell ${settingsOpen ? 'settings-open' : ''} ${explorationActive ? 'explore-mode' : ''}`}>
+    <main className={`app-shell ${settingsOpen ? 'settings-open' : ''}`}>
       <Globe
         objects={visibleObjects}
         simulatedAt={simulatedAt}
@@ -353,22 +281,11 @@ function App() {
         eventViewPosition={eventViewPosition}
         onMapStyleError={onMapStyleError}
         onMapStyleLoading={onMapStyleLoading}
-        explorationActive={explorationActive}
-        targetPosition={targetPosition}
-        targetVelocity={targetVelocity}
-        targetName={selected?.OBJECT_NAME ?? null}
-        onExplorationHud={onExplorationHud}
-        onExitExplore={onExitExplore}
-        onOpenExploreNav={onOpenExploreNav}
-        onExploreActivity={onExploreActivity}
-        explorationCameraSensitivity={exploreCameraSensitivity}
-        explorationCameraPreset={exploreCameraPreset}
       />
       {new URLSearchParams(window.location.search).get('debug') === 'perf' && <PerformanceOverlay loaded={objects.length} visible={visibleObjects.length} {...performanceMetric} />}
 
       <header className="topbar glass">
-        <button className="brand" onClick={() => { setSelectedId(null); setObjectQuery('') }} aria-label="Human Space Atlas home"><span className="brand-mark">◉</span><span>HUMAN SPACE ATLAS</span></button>
-        <button className="mode-toggle" onClick={explorationActive ? onExitExplore : enterExploration}>{explorationActive ? 'ATLAS' : 'EXPLORAR'}</button>
+        <button className="brand" onClick={() => { setSelectedId(null); setObjectQuery('') }} aria-label="Human Space Atlas home"><span className="brand-mark">◉</span><span>Human Space Atlas</span></button>
         <div className="search-wrap"><span className="search-icon">⌕</span><input ref={searchInputRef} aria-label="Pesquisar satélites" placeholder="Pesquisar satélites ou ID NORAD…" value={objectQuery} onFocus={() => { setSearchFocused(true); setSettingsOpen(false) }} onChange={(event) => { setObjectQuery(event.target.value); setSearchFocused(true) }} />{objectQuery && <button className="clear-search" onClick={() => { setObjectQuery(''); searchInputRef.current?.focus() }} aria-label="Limpar pesquisa">×</button>}<kbd>⌘ K</kbd>
           {searchFocused && objectQuery && <div className="search-dropdown">{filteredEntries.slice(0, 8).map((entry) => <button key={entry.id} onClick={() => { setSelectedId(entry.noradNumericId); setSearchFocused(false); if (window.matchMedia('(max-width: 700px)').matches) setExplorerOpen(false) }}><strong>{entry.name}</strong><span>NORAD {entry.noradId} · {entry.objectType}</span></button>)}</div>}
         </div>
@@ -380,9 +297,9 @@ function App() {
       </header>
 
       {explorerOpen ? <aside className="filters glass">
-        <button className="collapse-button" onClick={() => setExplorerOpen((open) => !open)} aria-label={explorerOpen ? 'Recolher painel de exploração' : 'Abrir painel de exploração'}>{explorerOpen ? '‹' : '☰'}</button>
+        <button className="collapse-button" onClick={() => setExplorerOpen((open) => !open)} aria-label="Recolher filtros do catálogo" aria-expanded={true}>{explorerOpen ? '‹' : '☰'}</button>
         {explorerOpen && <>
-        <span className="panel-title">Explorar</span>
+        <span className="panel-title">Catálogo orbital</span>
         <div className="nav-list">
           {GROUPS.map((item) => (
             <button
@@ -408,7 +325,7 @@ function App() {
         </div>
         {error && <div className="error-box">Não foi possível atualizar o catálogo orbital<br /><small>Tente selecionar o catálogo novamente.</small></div>}
         </>}
-      </aside> : <button className="explorer-rail glass" onClick={() => { setSettingsOpen(false); setExplorerOpen(true) }} aria-expanded={false} aria-label="Abrir painel de exploração" title="Abrir painel de exploração">☰</button>}
+      </aside> : <button className="explorer-rail glass" onClick={() => { setSettingsOpen(false); setExplorerOpen(true) }} aria-expanded={false} aria-label="Abrir filtros do catálogo" title="Abrir filtros do catálogo">Filtros</button>}
 
       {settingsOpen && <AtlasSettings
         mapStyles={mapStyles}
@@ -497,7 +414,7 @@ function App() {
           <>
             <div className="inspector-heading"><p className="eyebrow">INSPEÇÃO DO OBJETO</p><button className="close-button" onClick={() => setSelectedId(null)} aria-label="Fechar objeto">×</button></div>
             <h2>{selected.OBJECT_NAME}</h2>
-            <div className="object-meta"><span className="live-dot" /> ATIVO · {selected.OBJECT_TYPE} <span>NORAD {selected.NORAD_CAT_ID}</span></div>
+            <div className="object-meta"><span className="live-dot" /> {selected.OBJECT_TYPE} <span>NORAD {selected.NORAD_CAT_ID}</span></div>
             <dl>
               <div><dt>ALTITUDE</dt><dd>{selectedState ? `${selectedState.altitudeKm.toFixed(0)} km` : '—'}</dd></div><div><dt>VELOCIDADE</dt><dd>{selectedState ? `${selectedState.speedKmS.toFixed(2)} km/s` : '—'}</dd></div>
               <div><dt>INCLINAÇÃO</dt><dd>{selected.INCLINATION.toFixed(2)}°</dd></div><div><dt>ID NORAD</dt><dd>{selected.NORAD_CAT_ID}</dd></div>
@@ -505,18 +422,10 @@ function App() {
             </dl>
             <button className="clear-button" onClick={() => setSelectedId(null)}>Limpar seleção</button>
           </>
-        ) : (
-          <>
-            <div className="empty-inspector"><span>✦</span><p>Clique em um objeto para inspecionar</p><small>Explore o ambiente orbital da Terra</small></div>
-          </>
-        )}
+        ) : null}
       </aside>
 
       <footer className="source-note">CelesTrak · OpenSky ADS-B · OMM / JSON · propagação SGP4 · CesiumJS</footer>
-      {explorationActive && !exploreUiOpen && <button className="explore-appreciation-button" onClick={() => setExploreUiOpen(true)} aria-label="Abrir opções da exploração" title="Abrir opções">☰</button>}
-      {explorationActive && exploreUiOpen && <ExplorationHud snapshot={explorationHud} debugFlight={debugFlight} showTargetMarker={exploreObjectMarkerEnabled} onExit={onExitExplore} onOpenNav={onOpenExploreNav} onOpenSettings={onOpenExploreSettings} controlsHelpVisible={exploreControlsVisible} onDismissHelp={dismissExploreControls} />}
-      {explorationActive && exploreNavOpen && <ExploreNav query={exploreNavQuery} entries={exploreNavEntries} onQueryChange={setExploreNavQuery} onSelect={selectExploreTarget} onClose={() => setExploreNavOpen(false)} />}
-      {explorationActive && exploreSettingsOpen && <ExploreSettings cameraSensitivity={exploreCameraSensitivity} onCameraChange={setExploreCameraSensitivity} cameraPreset={exploreCameraPreset} onCameraPresetChange={setExploreCameraPreset} orbitsEnabled={orbitsEnabled} onOrbitsChange={setOrbitsEnabled} cloudsEnabled={cloudsEnabled} cloudOpacity={cloudOpacity} cloudShadowsEnabled={cloudShadowsEnabled} onCloudsChange={setCloudsEnabled} onCloudOpacityChange={setCloudOpacity} onCloudShadowsChange={setCloudShadowsEnabled} objectMarkerEnabled={exploreObjectMarkerEnabled} onObjectMarkerChange={setExploreObjectMarkerEnabled} onVisualOnly={() => { setExploreNavOpen(false); setExploreSettingsOpen(false); setExploreUiOpen(false) }} onClose={() => setExploreSettingsOpen(false)} />}
     </main>
   )
 }

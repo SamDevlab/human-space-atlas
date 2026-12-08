@@ -39,14 +39,7 @@ try {
   }
   await page.screenshot({ path: path.join(outputDirectory, 'atlas.png'), fullPage: true })
 
-  const exploreButton = page.locator('button.mode-toggle').first()
-  if (await exploreButton.count()) {
-    await exploreButton.click()
-    const exploreHud = page.locator('.exploration-hud').first()
-    await exploreHud.waitFor({ state: 'visible', timeout: 15_000 })
-    await page.waitForTimeout(10_000)
-    await page.screenshot({ path: path.join(outputDirectory, 'explore.png'), fullPage: true })
-  }
+  if (await page.locator('.mode-toggle, .exploration-hud, .explore-appreciation-button').count()) throw new Error('Flight mode must not be exposed in the scientific Atlas')
 
   const runtime = await page.evaluate(() => ({
     userAgent: navigator.userAgent,
