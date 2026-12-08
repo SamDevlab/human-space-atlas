@@ -39,7 +39,7 @@ function App() {
   const [speed, setSpeed] = useState(1)
   const [objectKind, setObjectKind] = useState('ALL')
   const [objectQuery, setObjectQuery] = useState('')
-  const [explorerOpen, setExplorerOpen] = useState(true)
+  const [explorerOpen, setExplorerOpen] = useState(() => !window.matchMedia('(max-width: 700px)').matches)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchFocused, setSearchFocused] = useState(false)
   const [homeRequest, setHomeRequest] = useState(0)
@@ -152,18 +152,18 @@ function App() {
   useEffect(() => {
     const controller = new AbortController()
     setError(null)
-    setStatus('Loading orbital catalog…')
+    setStatus('Carregando catálogo…')
     setSelectedId(null)
 
     if (benchmarkCount > 0) {
       try {
         const synthetic = generateSyntheticCatalog(benchmarkCount)
         setObjects(synthetic)
-        setStatus(`${synthetic.length.toLocaleString('en-US')} objects · synthetic benchmark READY`)
+        setStatus('Catálogo sintético')
       } catch (err) {
         setObjects([])
         setError(err instanceof Error ? err.message : 'Benchmark inválido')
-        setStatus('Benchmark unavailable')
+        setStatus('Catálogo indisponível')
       }
       return () => controller.abort()
     }
@@ -171,13 +171,13 @@ function App() {
     fetchCatalog(group, controller.signal)
       .then((payload) => {
         setObjects(payload.objects)
-        setStatus(`${payload.objects.length.toLocaleString('en-US')} objects · ${payload.cache === 'hit' ? 'cached' : 'live source'}`)
+        setStatus(payload.cache === 'hit' ? 'Catálogo em cache' : 'Fonte pública')
       })
       .catch((err: unknown) => {
         if (controller.signal.aborted) return
         setObjects([])
         setError(err instanceof Error ? err.message : 'Erro inesperado')
-        setStatus('Catalog unavailable')
+        setStatus('Catálogo indisponível')
       })
 
     return () => controller.abort()
@@ -254,7 +254,7 @@ function App() {
 
   const targetPosition = useMemo(() => selectedState ? Cartesian3.fromDegrees(selectedState.longitudeDeg, selectedState.latitudeDeg, toCesiumHeightMeters(selectedState.altitudeKm)) : null, [selectedState])
   const targetVelocity = useMemo(() => {
-    if (!selected) return null
+    if (!explorationActive || !selected) return null
     try {
       const satrec = createSatrec(selected)
       const before = getOrbitState(satrec, new Date(simulatedAt.getTime() - 2_000))
@@ -266,7 +266,7 @@ function App() {
     } catch {
       return null
     }
-  }, [selected, simulatedAt])
+  }, [explorationActive, selected, simulatedAt])
 
   function jumpToNow() {
     setSimulatedAt(new Date())
@@ -370,13 +370,13 @@ function App() {
         <button className="brand" onClick={() => { setSelectedId(null); setObjectQuery('') }} aria-label="Human Space Atlas home"><span className="brand-mark">◉</span><span>HUMAN SPACE ATLAS</span></button>
         <button className="mode-toggle" onClick={explorationActive ? onExitExplore : enterExploration}>{explorationActive ? 'ATLAS' : 'EXPLORAR'}</button>
         <div className="search-wrap"><span className="search-icon">⌕</span><input ref={searchInputRef} aria-label="Pesquisar satélites" placeholder="Pesquisar satélites ou ID NORAD…" value={objectQuery} onFocus={() => { setSearchFocused(true); setSettingsOpen(false) }} onChange={(event) => { setObjectQuery(event.target.value); setSearchFocused(true) }} />{objectQuery && <button className="clear-search" onClick={() => { setObjectQuery(''); searchInputRef.current?.focus() }} aria-label="Limpar pesquisa">×</button>}<kbd>⌘ K</kbd>
-          {searchFocused && objectQuery && <div className="search-dropdown">{filteredEntries.slice(0, 8).map((entry) => <button key={entry.id} onClick={() => { setSelectedId(entry.noradNumericId); setSearchFocused(false) }}><strong>{entry.name}</strong><span>NORAD {entry.noradId} · {entry.objectType}</span></button>)}</div>}
+          {searchFocused && objectQuery && <div className="search-dropdown">{filteredEntries.slice(0, 8).map((entry) => <button key={entry.id} onClick={() => { setSelectedId(entry.noradNumericId); setSearchFocused(false); if (window.matchMedia('(max-width: 700px)').matches) setExplorerOpen(false) }}><strong>{entry.name}</strong><span>NORAD {entry.noradId} · {entry.objectType}</span></button>)}</div>}
         </div>
         <div className="live-status">
-          <span className="live-dot" />
-          <div><strong>{objects.length ? 'AO VIVO' : 'CONECTANDO'}</strong><span>{objects.length.toLocaleString('pt-BR')} objetos</span></div>
+          <span className={`live-dot ${error ? 'catalog-error' : status === 'Fonte pública' ? '' : 'catalog-neutral'}`} aria-hidden="true" />
+          <div><strong>{status}</strong><span>{objects.length.toLocaleString('pt-BR')} objetos</span></div>
         </div>
-        <button className="icon-button" onClick={() => { setSettingsOpen((open) => !open); setSearchFocused(false) }} aria-label="Abrir configurações" title="Configurações">⚙</button>
+        <button className="icon-button" onClick={() => { setSettingsOpen((open) => !open); setSearchFocused(false); if (window.matchMedia('(max-width: 700px)').matches) setExplorerOpen(false) }} aria-label="Abrir configurações" aria-expanded={settingsOpen} title="Configurações">⚙</button>
       </header>
 
       {explorerOpen ? <aside className="filters glass">
@@ -400,15 +400,15 @@ function App() {
         </div>
         <p className="microcopy">OMM / JSON · propagação SGP4 local</p>
         <div className="atlas-status" aria-label="Status do atlas">
-          <div className="status-line"><span className="live-dot" /> <strong>{filteredEntries.length.toLocaleString('pt-BR')} / {objects.length.toLocaleString('pt-BR')}</strong> objetos exibidos</div>
+          <div className="status-line"><span className="live-dot" /> <strong>{visibleObjects.length.toLocaleString('pt-BR')} / {objects.length.toLocaleString('pt-BR')}</strong> objetos no conjunto de renderização</div>
           <button className={earthEventsEnabled ? 'status-action active' : 'status-action'} onClick={() => setEarthEventsEnabled((enabled) => !enabled)}><span className="status-mark event-mark" /> Eventos da Terra · {earthEvents.length.toLocaleString('pt-BR')} <b>{earthEventsEnabled ? 'ATIVOS' : 'OCULTOS'}</b></button>
           <div className="status-line aircraft-status"><span className="aircraft-mark">✈</span> Aeronaves · {aircraftEnabled ? `${aircraftStates.length.toLocaleString('pt-BR')} ao vivo` : 'ocultas'}</div>
           <div className="status-line terrain-status"><span className={terrainLoading ? 'status-spinner' : 'status-mark terrain-mark'} /> {terrainLoading ? 'Elevação carregando…' : terrainEnabled ? 'Relevo 3D pronto' : 'Relevo 3D oculto'}</div>
           <div className="map-legend" aria-label="Legenda visual"><span><i className="legend-line orbit-legend" /> Órbita</span><span><i className="legend-dot event-legend" /> Evento</span><span><i className="legend-dot aircraft-legend" /> Aeronave</span></div>
         </div>
-        {error && <div className="error-box">Não foi possível atualizar o catálogo orbital<br /><small>Usando dados em cache</small></div>}
+        {error && <div className="error-box">Não foi possível atualizar o catálogo orbital<br /><small>Tente selecionar o catálogo novamente.</small></div>}
         </>}
-      </aside> : <button className="explorer-rail glass" onClick={() => setExplorerOpen(true)} aria-label="Abrir painel de exploração" title="Abrir painel de exploração">☰</button>}
+      </aside> : <button className="explorer-rail glass" onClick={() => { setSettingsOpen(false); setExplorerOpen(true) }} aria-expanded={false} aria-label="Abrir painel de exploração" title="Abrir painel de exploração">☰</button>}
 
       {settingsOpen && <AtlasSettings
         mapStyles={mapStyles}
